@@ -1,0 +1,42 @@
+[
+  {
+    "query": "How does hybrid retrieval combine keyword and semantic search?",
+    "relevant_phrases": ["hybrid retrieval combines lexical and semantic results"],
+    "reference_answer": "Hybrid retrieval combines lexical and semantic search results, often using reciprocal rank fusion."
+  },
+  {
+    "query": "What is reciprocal rank fusion used for?",
+    "relevant_phrases": ["combines ranks rather than incompatible raw scores"],
+    "reference_answer": "Reciprocal rank fusion merges ranked lists without needing to calibrate their raw scores."
+  },
+  {
+    "query": "How are precision and recall used to evaluate retrieval?",
+    "relevant_phrases": ["recall@k, precision@k"],
+    "reference_answer": "Precision measures how many retrieved results are relevant; recall measures how many relevant results were retrieved."
+  },
+  {
+    "query": "What does faithfulness measure in an answer?",
+    "relevant_phrases": ["faithfulness asks whether answer claims are supported"],
+    "reference_answer": "Faithfulness checks whether answer claims are supported by the provided evidence."
+  },
+  {
+    "query": "Why should access control be applied before sending passages to the model?",
+    "relevant_phrases": ["permission filter must be applied before any unauthorized content"],
+    "reference_answer": "Server-side permissions must filter retrieval so unauthorized content never reaches the model."
+  },
+  {
+    "query": "What is MMR used for when building RAG context?",
+    "relevant_phrases": ["maximal marginal relevance (mmr)"],
+    "reference_answer": "Maximal Marginal Relevance selects relevant passages while reducing redundancy."
+  },
+  {
+    "query": "How should a RAG application behave when evidence is missing?",
+    "relevant_phrases": ["when evidence is absent, contradictory, stale"],
+    "reference_answer": "It should abstain or ask for clarification when evidence is missing or unreliable."
+  },
+  {
+    "query": "What is Mean Reciprocal Rank?",
+    "relevant_phrases": ["mean reciprocal rank (mrr)"],
+    "reference_answer": "MRR averages the reciprocal rank of the first relevant result for each query."
+  }
+]

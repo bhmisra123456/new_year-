@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document RAG Evaluation Lab</title>
+  <style>
+    :root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#19324d;background:#f4f7fb;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0}header{background:#17365d;color:#fff;padding:26px max(24px,calc((100vw - 1180px)/2))}
+    h1{margin:0 0 6px;font-size:27px}header p{margin:0;color:#d8e7f7}main{max-width:1180px;margin:24px auto;padding:0 18px 48px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.card{background:white;border:1px solid #dbe4ee;border-radius:14px;padding:20px;box-shadow:0 3px 12px #19324d0a}
+    .wide{grid-column:1/-1}h2{font-size:19px;color:#1f4e79;margin:0 0 14px}h3{font-size:15px;color:#2e75b6;margin:18px 0 8px}
+    p{line-height:1.5}.hint{font-size:13px;color:#61758a}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+    button,.button{background:#1769aa;border:0;border-radius:8px;padding:10px 14px;color:#fff;font-weight:650;cursor:pointer}button.secondary{background:#e7f0f8;color:#1f4e79}button:hover{filter:brightness(.95)}
+    input,textarea,select{font:inherit;border:1px solid #bdcad8;border-radius:7px;padding:9px;color:#19324d;background:#fff}textarea{width:100%;min-height:100px;resize:vertical}
+    input[type=number]{width:98px}.status{font-size:13px;color:#526579}.status.error{color:#b42318}.doc-list{padding-left:20px;margin:8px 0}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:9px;margin:14px 0}
+    .metric{background:#eef5fb;border:1px solid #d7e6f3;border-radius:9px;padding:11px}.metric b{display:block;font-size:19px;color:#1f4e79}.metric span{font-size:11px;color:#526579}
+    .answer{white-space:pre-wrap;background:#f8fafc;border-left:4px solid #5b9bd5;padding:13px;border-radius:4px;line-height:1.55;overflow-wrap:anywhere}
+    table{border-collapse:collapse;width:100%;font-size:13px;margin-top:12px}th,td{padding:9px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}th{color:#1f4e79;background:#f3f7fb}.scroll{overflow:auto}
+    .badge{display:inline-block;background:#eaf2fb;color:#1f4e79;padding:4px 8px;border-radius:20px;font-size:12px}.error-box{color:#9c2218;background:#fff1f0;padding:10px;border-radius:7px}
+    .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:14px 0}.flow span{background:#eef5fb;border:1px solid #d7e6f3;border-radius:8px;padding:12px;text-align:center;font-size:13px}.strategy{border:1px solid #dbe4ee;border-radius:10px;padding:14px;margin:12px 0}.strategy h3{margin:0 0 5px}.strategy p{margin:4px 0}.passage{font-size:13px;background:#f8fafc;padding:10px;border-radius:6px;margin-top:8px;white-space:pre-wrap}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}header{padding:22px}}
+  </style>
+</head>
+<body>
+  <header><h1>Document RAG Evaluation Lab</h1><p>Ask questions over your Documents folder, inspect retrieval, score quality, and tune retrieval settings.</p></header>
+  <main>
+    <div class="grid">
+      <section class="card">
+        <h2>Documents</h2>
+        <div id="docSummary" class="status">Loading index…</div>
+        <ul id="docList" class="doc-list"></ul>
+        <div class="row"><input id="uploadFile" type="file" accept=".md,.txt,.docx,.pdf,.csv"><button id="uploadBtn">Add document</button><button id="ingestBtn" class="secondary">Re-index folder</button></div>
+        <p class="hint">Put files in <code>Documents/</code> or upload Markdown, text, Word, CSV, or PDF files here.</p>
+      </section>
+
+      <section class="card">
+        <h2>Retrieval settings</h2>
+        <div class="row"><label>Chunk words <input id="chunkSize" type="number" min="40" max="2000"></label><label>Overlap <input id="chunkOverlap" type="number" min="0" max="1999"></label></div>
+        <div class="row"><label>Top k <input id="topK" type="number" min="1" max="30"></label><label>BM25 k1 <input id="bm25k1" type="number" min="0.2" max="3" step="0.1"></label><label>BM25 b <input id="bm25b" type="number" min="0" max="1" step="0.05"></label></div>
+        <div class="row"><button id="saveSettings">Apply settings</button><span id="settingsStatus" class="status"></span></div>
+        <p class="hint">Changing chunk size or overlap rebuilds the index. Retrieval uses BM25, an explainable keyword ranking method.</p>
+      </section>
+
+      <section class="card wide">
+        <h2>Ask your documents</h2>
+        <textarea id="question" placeholder="Ask a question answered by a document in the folder…"></textarea>
+        <div class="row"><button id="askBtn">Ask</button><span id="askStatus" class="status"></span></div>
+        <div id="answerBox" class="answer" hidden></div>
+        <div id="citations" class="hint"></div>
+        <div id="retrieved" class="scroll"></div>
+        <p class="hint">Answers use a local open-source Ollama model (default <code>llama3.2</code>). Install Ollama and run <code>ollama pull llama3.2</code>; without it, the app shows retrieved excerpts. LangGraph remembers recent turns per browser session.</p>
+      </section>
+
+      <section class="card wide">
+        <h2>Compare advanced RAG retrieval types</h2>
+        <p>Run the same question through five retrieval strategies and compare the evidence they return.</p>
+        <div class="flow" aria-label="RAG process graph"><span>Question</span><span>Query expansion</span><span>BM25 candidates</span><span>Fusion / rerank / context</span><span>Evidence + citations</span></div>
+        <div class="row"><button id="compareBtn">Compare strategies</button><span id="compareStatus" class="status"></span></div>
+        <div id="strategyResults"></div>
+        <p class="hint"><b>Difference:</b> Query expansion changes the search wording; RRF combines ranked lists; reranking changes candidate order; context expansion adds neighboring text. This demo uses BM25 for all strategies. Real hybrid/vector search, neural rerankers, Graph RAG, and agentic RAG require additional services or models.</p>
+      </section>
+
+      <section class="card wide">
+        <h2>Evaluation scores</h2>
+        <p class="hint"><b>Context precision:</b> how relevant the retrieved passages are, with earlier ranks counting more. <b>Context recall:</b> relevant labeled passages retrieved ÷ all labeled relevant passages. Example: retrieve 2 of 4 relevant passages → recall 0.50; if they are the first two results, context precision is 1.00.</p>
+        <p class="hint">The sample evaluation set labels relevant passages by phrase. Replace or extend <code>Documents/evaluation_dataset.json</code> with queries that represent your own corpus.</p>
+        <div class="row"><button id="evaluateBtn">Evaluate retrieval</button><span id="evalStatus" class="status"></span></div>
+        <div id="metrics" class="metrics"></div>
+        <div id="evalTable" class="scroll"></div>
+        <p class="hint">Retrieval: Precision@k, Recall@k, F1@k (macro and micro), Hit Rate, MRR, MAP, and nDCG. Answer text: Exact Match, token Precision/Recall/F1, ROUGE-L, and BLEU-1 are available when you provide both a prediction and reference.</p>
+      </section>
+
+      <section class="card">
+        <h2>Score an answer</h2>
+        <label class="hint" for="prediction">Generated answer</label><textarea id="prediction" placeholder="Paste the answer produced by your RAG system"></textarea>
+        <label class="hint" for="reference">Reference answer</label><textarea id="reference" placeholder="Paste the expected answer"></textarea>
+        <div class="row"><button id="scoreAnswerBtn" class="secondary">Score answer</button></div><div id="answerMetrics" class="metrics"></div>
+      </section>
+
+      <section class="card">
+        <h2>Fine-tune retrieval</h2>
+        <p class="hint">Grid-search BM25 parameters and top k against the labeled evaluation set. The best macro F1 setting becomes active. This tunes retrieval; it does not train LLM weights.</p>
+        <div class="row"><button id="tuneBtn">Run tuning grid</button><span id="tuneStatus" class="status"></span></div>
+        <div id="tuneResult"></div>
+        <h3>Prepare model fine-tuning data</h3>
+        <p class="hint">Export question, retrieved evidence, and reference-answer examples as JSONL. This prepares training data; it does not submit a training job.</p>
+        <div class="row"><button id="exportTuneBtn" class="secondary">Download fine-tuning JSONL</button><span id="exportTuneStatus" class="status"></span></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const sessionThreadId = localStorage.getItem('rag-thread-id') || (() => { const id=crypto.randomUUID(); localStorage.setItem('rag-thread-id',id); return id; })();
+    async function api(path, options={}) {
+      const response = await fetch(path, {headers:{'Content-Type':'application/json', ...(options.headers||{})}, ...options});
+      const data = await response.json().catch(()=>({detail:response.statusText}));
+      if (!response.ok) throw new Error(data.detail || 'Request failed');
+      return data;
+    }
+    function status(id, message, error=false){ $(id).textContent=message; $(id).className=error?'status error':'status'; }
+    function metricCards(target, values, keys){
+      $(target).innerHTML = keys.map(([key,label]) => `<div class="metric"><b>${values[key] == null ? '—' : Number(values[key]).toFixed(3)}</b><span>${label}</span></div>`).join('');
+    }
+    async function loadIndex(){
+      try {
+        const [docs, settings] = await Promise.all([api('/api/documents'), api('/api/settings')]);
+        $('docSummary').textContent = `${docs.documents.length} documents · ${docs.chunks} chunks`;
+        $('docList').innerHTML = docs.documents.map(doc => `<li>${escapeHtml(doc.name)} <span class="hint">(${doc.chunks} chunks)</span></li>`).join('');
+        $('chunkSize').value=settings.chunk_size; $('chunkOverlap').value=settings.chunk_overlap; $('topK').value=settings.top_k; $('bm25k1').value=settings.bm25_k1; $('bm25b').value=settings.bm25_b;
+      } catch (error) { $('docSummary').textContent=error.message; }
+    }
+    function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+    $('askBtn').onclick = async () => {
+      status('askStatus','Searching…'); $('answerBox').hidden=true; $('retrieved').innerHTML='';
+      try {
+        const data=await api('/api/ask',{method:'POST',body:JSON.stringify({question:$('question').value,top_k:Number($('topK').value),thread_id:sessionThreadId})});
+        $('answerBox').textContent=data.answer; $('answerBox').hidden=false;
+        $('citations').innerHTML=`<p><span class="badge">${escapeHtml(data.generation)}</span> Citations: ${data.citations.map(escapeHtml).join(', ') || 'none'}</p>`;
+        $('retrieved').innerHTML=`<table><thead><tr><th>Source</th><th>Score</th><th>Passage</th></tr></thead><tbody>${data.retrieved.map(row=>`<tr><td>${escapeHtml(row.document)}<br><code>${escapeHtml(row.id)}</code></td><td>${row.score.toFixed(3)}</td><td>${escapeHtml(row.text.slice(0,700))}</td></tr>`).join('')}</tbody></table>`;
+        status('askStatus','Done');
+      } catch(error){status('askStatus',error.message,true);}
+    };
+    $('compareBtn').onclick = async () => {
+      status('compareStatus','Comparing…'); $('strategyResults').innerHTML='';
+      try {
+        const data=await api('/api/compare-rag',{method:'POST',body:JSON.stringify({question:$('question').value,top_k:Number($('topK').value)})});
+        $('strategyResults').innerHTML=data.strategies.map(strategy=>`<article class="strategy"><h3>${escapeHtml(strategy.name)}</h3><p class="hint">${escapeHtml(strategy.description)}</p>${strategy.results.length?strategy.results.map(row=>`<div class="passage"><b>${escapeHtml(row.document)} · score ${(row.score||row.rrf_score||row.rerank_score||0).toFixed(3)}</b><br>${escapeHtml((row.context_text||row.text).slice(0,500))}</div>`).join(''):'<p class="hint">No matching passages.</p>'}</article>`).join('')+`<p class="hint">${escapeHtml(data.note)}</p>`;
+        status('compareStatus','Comparison complete');
+      } catch(error){status('compareStatus',error.message,true);}
+    };
+    $('evaluateBtn').onclick = async () => {
+      status('evalStatus','Evaluating…');
+      try {
+        const data=await api('/api/evaluate',{method:'POST',body:JSON.stringify({top_k:Number($('topK').value)})});
+        const m=data.metrics;
+        metricCards('metrics',m,[['precision','Precision@k (macro)'],['recall','Recall@k (macro)'],['context_precision','Context precision (macro)'],['context_recall','Context recall (macro)'],['f1','F1@k (macro)'],['micro_precision','Precision (micro)'],['micro_recall','Recall (micro)'],['micro_f1','F1 (micro)'],['hit_rate','Hit Rate'],['reciprocal_rank','MRR'],['average_precision','MAP'],['ndcg','nDCG'],['exact_match','Exact Match'],['answer_f1','Answer F1'],['rouge_l','ROUGE-L'],['bleu_1','BLEU-1']]);
+        $('evalTable').innerHTML=`<table><thead><tr><th>Query</th><th>P@k</th><th>R@k</th><th>F1@k</th><th>MRR</th><th>nDCG</th></tr></thead><tbody>${data.per_query.map(row=>`<tr><td>${escapeHtml(row.query)}</td><td>${row.precision.toFixed(3)}</td><td>${row.recall.toFixed(3)}</td><td>${row.f1.toFixed(3)}</td><td>${row.reciprocal_rank.toFixed(3)}</td><td>${row.ndcg.toFixed(3)}</td></tr>`).join('')}</tbody></table>${data.skipped.length?`<p class="hint">Skipped ${data.skipped.length} examples because their relevance labels matched no chunks.</p>`:''}`;
+        status('evalStatus',`${data.count} examples scored`);
+      } catch(error){status('evalStatus',error.message,true);}
+    };
+    $('saveSettings').onclick = async () => {
+      status('settingsStatus','Applying…');
+      try {
+        await api('/api/settings',{method:'PUT',body:JSON.stringify({chunk_size:Number($('chunkSize').value),chunk_overlap:Number($('chunkOverlap').value),top_k:Number($('topK').value),bm25_k1:Number($('bm25k1').value),bm25_b:Number($('bm25b').value)})});
+        status('settingsStatus','Settings applied'); await loadIndex();
+      } catch(error){status('settingsStatus',error.message,true);}
+    };
+    $('tuneBtn').onclick = async () => {
+      status('tuneStatus','Searching parameter combinations…'); $('tuneResult').innerHTML='';
+      try {
+        const data=await api('/api/tune',{method:'POST',body:JSON.stringify({})});
+        const best=data.best;
+        $('tuneResult').innerHTML=best?`<p><b>Best macro F1:</b> ${best.metrics.f1.toFixed(3)} · <b>nDCG:</b> ${best.metrics.ndcg.toFixed(3)}<br><span class="hint">top_k=${best.settings.top_k}, k1=${best.settings.bm25_k1}, b=${best.settings.bm25_b}</span></p><p class="hint">Evaluated ${data.trials.length} combinations. ${escapeHtml(data.method)}.</p>`:'No tuning results.';
+        status('tuneStatus','Done'); await loadIndex();
+      } catch(error){status('tuneStatus',error.message,true);}
+    };
+    $('scoreAnswerBtn').onclick = async () => {
+      $('answerMetrics').innerHTML='';
+      try {const data=await api('/api/score-answer',{method:'POST',body:JSON.stringify({prediction:$('prediction').value,reference:$('reference').value})}); metricCards('answerMetrics',data.metrics,[['exact_match','Exact Match'],['answer_precision','Token Precision'],['answer_recall','Token Recall'],['answer_f1','Token F1'],['rouge_l','ROUGE-L'],['bleu_1','BLEU-1']]);}
+      catch(error){$('answerMetrics').innerHTML=`<div class="error-box">${escapeHtml(error.message)}</div>`;}
+    };
+    $('exportTuneBtn').onclick = async () => {
+      status('exportTuneStatus','Preparing…');
+      try {
+        const response=await fetch('/api/fine-tuning/export',{method:'POST'});
+        if(!response.ok){const data=await response.json();throw new Error(data.detail||'Export failed');}
+        const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='rag_fine_tuning.jsonl';link.click();URL.revokeObjectURL(url);
+        status('exportTuneStatus','JSONL downloaded');
+      } catch(error){status('exportTuneStatus',error.message,true);}
+    };
+    $('ingestBtn').onclick = async () => {try{const result=await api('/api/ingest',{method:'POST'});status('docSummary',`${result.documents.length} documents · ${result.chunks} chunks indexed`);await loadIndex();}catch(error){status('docSummary',error.message,true);}};
+    $('uploadBtn').onclick = async () => {
+      const file=$('uploadFile').files[0]; if(!file){status('docSummary','Choose a file first.',true);return;}
+      const form=new FormData();form.append('file',file);
+      try{const response=await fetch('/api/documents/upload',{method:'POST',body:form});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Upload failed');status('docSummary',`Added ${data.uploaded} · ${data.chunks} chunks indexed`);await loadIndex();}
+      catch(error){status('docSummary',error.message,true);}
+    };
+    loadIndex();
+  </script>
+</body>
+</html>
